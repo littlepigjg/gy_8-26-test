@@ -1,58 +1,90 @@
 #!/bin/bash
-# build_benzhi_docker.sh - Go 项目评测镜像构建脚本
+
+# LogAlert Docker 构建脚本
+# 用法: ./build_benzhi_docker.sh [镜像名] [标签] [平台]
 
 set -e
 
-# ============================================================
-# 1. 基础配置
-# ============================================================
-IMAGE_NAME="${1:-benzhi-go-app}"
-IMAGE_TAG="${2:-latest}"
+# 默认参数
+IMAGE_NAME="${1:-logalert}"
+TAG="${2:-latest}"
 PLATFORM="${3:-linux/amd64}"
-CONTEXT_PATH="${4:-.}"
 
-# ============================================================
-# 2. 前置检查
-# ============================================================
-if ! docker info > /dev/null 2>&1; then
-    echo "错误: Docker 服务未启动，请先启动 Docker"
+# 颜色输出
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+echo -e "${YELLOW}=== LogAlert Docker 构建脚本 ===${NC}"
+echo ""
+
+# 检查 Docker 是否可用
+if ! command -v docker &> /dev/null; then
+    echo -e "${RED}错误: Docker 未安装或不在 PATH 中${NC}"
+    echo "请访问 https://docs.docker.com/get-docker/ 安装 Docker"
     exit 1
 fi
 
-if [ ! -f "${CONTEXT_PATH}/benzhi.Dockerfile" ]; then
-    echo "错误: 找不到 benzhi.Dockerfile，请确保它在 ${CONTEXT_PATH} 目录下"
+# 检查 Docker daemon 是否运行
+if ! docker info &> /dev/null; then
+    echo -e "${RED}错误: Docker daemon 未运行${NC}"
+    echo "请启动 Docker 服务: sudo systemctl start docker"
     exit 1
 fi
 
-# ============================================================
-# 3. 核心构建命令
-# ============================================================
-echo "开始构建镜像: ${IMAGE_NAME}:${IMAGE_TAG}"
-echo "目标平台: ${PLATFORM}"
-echo "构建上下文: ${CONTEXT_PATH}"
+echo -e "${GREEN}✓ Docker 检查通过${NC}"
 
+# 显示构建信息
+echo ""
+echo "镜像信息:"
+echo "  名称: ${IMAGE_NAME}"
+echo "  标签: ${TAG}"
+echo "  平台: ${PLATFORM}"
+echo "  Dockerfile: benzhi.Dockerfile"
+echo ""
+
+# 确认
+read -p "开始构建? [Y/n] " -n 1 -r
+echo ""
+if [[ ! $REPLY =~ ^[Yy]$ ]] && [ -n "$REPLY" ]; then
+    echo "构建已取消"
+    exit 0
+fi
+
+# 执行构建
+echo ""
+echo -e "${YELLOW}开始构建...${NC}"
+echo ""
+
+# 构建镜像
 docker build \
-    -f "${CONTEXT_PATH}/benzhi.Dockerfile" \
-    -t "${IMAGE_NAME}:${IMAGE_TAG}" \
+    -f benzhi.Dockerfile \
     --platform "${PLATFORM}" \
-    "${CONTEXT_PATH}"
+    -t "${IMAGE_NAME}:${TAG}" \
+    .
 
-# ============================================================
-# 4. 后置操作
-# ============================================================
 if [ $? -eq 0 ]; then
-    echo "✅ 镜像构建成功: ${IMAGE_NAME}:${IMAGE_TAG}"
     echo ""
-    echo "查看镜像信息:"
-    docker images "${IMAGE_NAME}:${IMAGE_TAG}"
+    echo -e "${GREEN}✓ 构建成功!${NC}"
     echo ""
-    echo "进入容器验证（示例）:"
-    echo "  docker run --rm -it ${IMAGE_NAME}:${IMAGE_TAG} /bin/bash"
+    echo "镜像信息:"
+    docker images | grep "${IMAGE_NAME}"
     echo ""
-    echo "构建其他架构:"
-    echo "  ./build_benzhi_docker.sh ${IMAGE_NAME} ${IMAGE_TAG} linux/amd64"
-    echo "  ./build_benzhi_docker.sh ${IMAGE_NAME} ${IMAGE_TAG} linux/arm64"
+    echo "运行示例:"
+    echo "  # 前台运行 (查看日志)"
+    echo "  docker run --rm -p 8080:8080 ${IMAGE_NAME}:${TAG}"
+    echo ""
+    echo "  # 后台运行"
+    echo "  docker run -d --name logalert -p 8080:8080 ${IMAGE_NAME}:${TAG}"
+    echo ""
+    echo "  # 查看健康状态"
+    echo "  curl http://localhost:8080/health"
+    echo ""
+    echo "  # 查看服务信息"
+    echo "  curl http://localhost:8080/info"
 else
-    echo "❌ 镜像构建失败，请检查错误信息"
+    echo ""
+    echo -e "${RED}✗ 构建失败${NC}"
     exit 1
 fi

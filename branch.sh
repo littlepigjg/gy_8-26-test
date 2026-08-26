@@ -1,5 +1,4 @@
 #!/bin/bash
-set -e
 
 # ============================================
 #  Git Worktree 分支创建脚本 - 第一级
@@ -47,39 +46,57 @@ echo "============================================================"
 
 SUCCESS=0
 FAIL=0
+SKIP=0
 
 for ((i=1; i<=COUNT; i++)); do
     NEW_BRANCH="${BASE_NAME}-bug${i}"
     NEW_DIR="${PARENT_DIR}/${NEW_BRANCH}"
 
     if git show-ref --verify --quiet "refs/heads/$NEW_BRANCH" 2>/dev/null; then
-        echo "[SKIP] 分支 '$NEW_BRANCH' 已存在，跳过"
-        continue
+        if git worktree list 2>/dev/null | grep -q "$NEW_BRANCH"; then
+            echo "[SKIP] 分支 '$NEW_BRANCH' 已存在且有 worktree，跳过"
+            ((SKIP++))
+            continue
+        else
+            echo "[INFO] 分支 '$NEW_BRANCH' 存在但无 worktree，重建 worktree"
+            if ! git worktree add "$NEW_DIR" "$NEW_BRANCH"; then
+                echo "✗ 重建 worktree 失败"
+                ((FAIL++))
+                continue
+            fi
+            echo "✓ worktree 重建成功"
+            ((SUCCESS++))
+            continue
+        fi
     fi
 
     if [ -d "$NEW_DIR" ]; then
-        echo "[SKIP] 目录 '$NEW_DIR' 已存在，跳过"
-        continue
+        echo "[SKIP] 目录 '$NEW_DIR' 已存在但分支不存在，删除残留目录后重建"
+        rm -rf "$NEW_DIR"
     fi
 
     echo -n "[CREATE] $NEW_BRANCH ... "
 
-    # 创建 worktree
-    if ! git worktree add -b "$NEW_BRANCH" "$NEW_DIR" "$CURRENT_BRANCH" 2>/dev/null; then
+    # 创建 worktree（显示错误信息便于调试）
+    if ! git worktree add -b "$NEW_BRANCH" "$NEW_DIR" "$CURRENT_BRANCH"; then
         echo "✗ 创建失败"
+        echo "  错误: 无法创建 worktree，请检查目录权限或 git 状态"
         ((FAIL++))
         continue
     fi
 
-    # 在子分支中复制 branch_color.sh 并提交
-    if [ -f "${SCRIPT_DIR}/branch_color.sh" ]; then
-        cp "${SCRIPT_DIR}/branch_color.sh" "$NEW_DIR/"
-        chmod +x "$NEW_DIR/branch_color.sh"
-        (cd "$NEW_DIR" && git add branch_color.sh && \
-         git commit -m "add branch_color.sh for creating red/green sub-branches" 2>/dev/null || true)
+    # 复制 color_branch.sh 到新分支并提交（使用子 shell 隔离）
+    if [ -f "${SCRIPT_DIR}/color_branch.sh" ]; then
+        cp "${SCRIPT_DIR}/color_branch.sh" "$NEW_DIR/"
+        chmod +x "$NEW_DIR/color_branch.sh"
+        (cd "$NEW_DIR" && \
+         git add color_branch.sh && \
+         git commit -m "add color_branch.sh for creating red/green sub-branches" 2>/dev/null) || true
+    else
+        echo "  [WARN] color_branch.sh 不存在，跳过复制"
     fi
 
-    # 统一推送（包含 branch_color.sh 的提交）
+    # 推送到远程
     echo -n "✓ 创建成功, 推送中... "
     if git push origin "$NEW_BRANCH" 2>/dev/null; then
         echo "✓ 推送成功"
@@ -91,7 +108,7 @@ for ((i=1; i<=COUNT; i++)); do
 done
 
 echo "============================================================"
-echo "完成！成功: ${SUCCESS}, 失败: ${FAIL}"
+echo "完成！成功: ${SUCCESS}, 跳过: ${SKIP}, 失败: ${FAIL}"
 echo
 echo "📂 目录结构："
 for ((i=1; i<=COUNT; i++)); do
@@ -102,4 +119,4 @@ for ((i=1; i<=COUNT; i++)); do
 done
 
 echo
-echo "💡 下一步：进入任意 bug 分支目录，运行 ./branch_color.sh 创建 red/green 分支"
+echo "💡 下一步：进入任意 bug 分支目录，运行 ./color_branch.sh 创建 red/green 分支"
