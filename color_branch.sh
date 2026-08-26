@@ -1,5 +1,4 @@
 #!/bin/bash
-set -e
 
 # ============================================
 #  Git Worktree 分支创建脚本 - 第二级
@@ -34,25 +33,41 @@ echo "============================================================"
 
 SUCCESS=0
 FAIL=0
+SKIP=0
 
 for COLOR in green red; do
     NEW_BRANCH="${BASE_NAME}-${COLOR}"
     NEW_DIR="${PARENT_DIR}/${NEW_BRANCH}"
 
     if git show-ref --verify --quiet "refs/heads/$NEW_BRANCH" 2>/dev/null; then
-        echo "[SKIP] 分支 '$NEW_BRANCH' 已存在，跳过"
-        continue
+        if git worktree list 2>/dev/null | grep -q "$NEW_BRANCH"; then
+            echo "[SKIP] 分支 '$NEW_BRANCH' 已存在且有 worktree，跳过"
+            ((SKIP++))
+            continue
+        else
+            echo "[INFO] 分支 '$NEW_BRANCH' 存在但无 worktree，重建 worktree"
+            if ! git worktree add "$NEW_DIR" "$NEW_BRANCH"; then
+                echo "✗ 重建 worktree 失败"
+                ((FAIL++))
+                continue
+            fi
+            echo "✓ worktree 重建成功"
+            ((SUCCESS++))
+            continue
+        fi
     fi
 
     if [ -d "$NEW_DIR" ]; then
-        echo "[SKIP] 目录 '$NEW_DIR' 已存在，跳过"
-        continue
+        echo "[SKIP] 目录 '$NEW_DIR' 已存在但分支不存在，删除残留目录后重建"
+        rm -rf "$NEW_DIR"
     fi
 
     echo -n "[CREATE] $NEW_BRANCH ... "
 
-    if ! git worktree add -b "$NEW_BRANCH" "$NEW_DIR" "$CURRENT_BRANCH" 2>/dev/null; then
+    # 创建 worktree（显示错误信息便于调试）
+    if ! git worktree add -b "$NEW_BRANCH" "$NEW_DIR" "$CURRENT_BRANCH"; then
         echo "✗ 创建失败"
+        echo "  错误: 无法创建 worktree，请检查目录权限或 git 状态"
         ((FAIL++))
         continue
     fi
@@ -68,7 +83,7 @@ for COLOR in green red; do
 done
 
 echo "============================================================"
-echo "完成！成功: ${SUCCESS}, 失败: ${FAIL}"
+echo "完成！成功: ${SUCCESS}, 跳过: ${SKIP}, 失败: ${FAIL}"
 echo
 echo "📂 目录结构："
 for COLOR in green red; do
